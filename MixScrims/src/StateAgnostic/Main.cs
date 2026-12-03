@@ -422,7 +422,7 @@ public sealed partial class MixScrims
         Core.Scheduler.StopOnMapChange(loadMapToken);
 
         mixScrimsService.SetMatchState(MatchState.MapLoading);
-        PrintMessageToAllPlayers(Core.Localizer["announcement.map.changing", map.Name]);
+        PrintMessageToAllPlayers(Core.Localizer["announcement.map.changing", map.Label]);
         ScheduleMapLoadingAnnouncement(map);
     }
 
@@ -468,7 +468,7 @@ public sealed partial class MixScrims
         // Warmup, not the phase being left: HandleMapChosenNewMapLoad restores this value.
         stateBeforeMapLoading = MatchState.Warmup;
         mixScrimsService.SetMatchState(MatchState.MapLoading);
-        PrintMessageToAllPlayers(Core.Localizer["announcement.map.changing", map.Name]);
+        PrintMessageToAllPlayers(Core.Localizer["announcement.map.changing", map.Label]);
 
         var token = Core.Scheduler.DelayBySeconds(Math.Max(0, announceSeconds), () =>
         {
@@ -493,7 +493,7 @@ public sealed partial class MixScrims
 
             if (matchState == MatchState.MapLoading)
             {
-                PrintMessageToAllPlayers(Core.Localizer["announcement.map.loading", map.Name]);
+                PrintMessageToAllPlayers(Core.Localizer["announcement.map.loading", map.Label]);
                 LoadSelectedMap(map);
             }
         });
@@ -580,7 +580,7 @@ public sealed partial class MixScrims
     /// <summary>
     /// Assigns the Counter-Terrorist (CT) captain role to the specified player.
     /// </summary>
-    internal void SetCtCaptain(IPlayer admin, string pickedPlayerName)
+    internal void SetCtCaptain(IPlayer admin, string pickedPlayerName, int pickedSlot, ulong pickedSteamId)
     {
         if (admin is null)
         {
@@ -590,10 +590,10 @@ public sealed partial class MixScrims
 
         // Deferred a tick like the vote and pick handlers; only PlayerID survives the hop.
         var slot = admin.PlayerID;
-        Core.Scheduler.NextTick(() => SetCtCaptainOnGameThread(slot, pickedPlayerName));
+        Core.Scheduler.NextTick(() => SetCtCaptainOnGameThread(slot, pickedPlayerName, pickedSlot, pickedSteamId));
     }
 
-    private void SetCtCaptainOnGameThread(int adminSlot, string pickedPlayerName)
+    private void SetCtCaptainOnGameThread(int adminSlot, string pickedPlayerName, int pickedSlot, ulong pickedSteamId)
     {
         var admin = Core.PlayerManager.GetPlayer(adminSlot);
         if (admin is null || !IsPlayerValid(admin))
@@ -602,12 +602,23 @@ public sealed partial class MixScrims
             return;
         }
 
-        var player = GetPlayerByName(pickedPlayerName);
+        // The page can outlive its phase, and another admin or the captain draw can fill the T slot meanwhile.
+        if (!CanOpenCaptainPicker(admin))
+            return;
+
+        var player = ResolveCaptainRowTarget(pickedPlayerName, pickedSlot, pickedSteamId);
 
         if (player == null || !IsPlayerValid(player))
         {
             logger.LogError("SetCtCaptain: picked player is invalid");
             admin.SendChat(GetServerPrefix() + " " + Core.Localizer["error.invalid_player_picked", pickedPlayerName]);
+            return;
+        }
+
+        if (IsSamePlayer(player, captainT))
+        {
+            logger.LogWarning("SetCtCaptain: {Player} already captains T; refusing to make them CT captain too.", SafePlayerName(player));
+            PrintMessageToPlayer(admin, Core.Localizer["error.captain.already_other_side", SafePlayerName(player)]);
             return;
         }
 
@@ -620,7 +631,7 @@ public sealed partial class MixScrims
     /// <summary>
     /// Assigns the Terrorist team captain to the specified player, as selected by an administrator.
     /// </summary>
-    internal void SetTCaptain(IPlayer admin, string pickedPlayerName)
+    internal void SetTCaptain(IPlayer admin, string pickedPlayerName, int pickedSlot, ulong pickedSteamId)
     {
         if (admin is null)
         {
@@ -630,10 +641,10 @@ public sealed partial class MixScrims
 
         // Same deferral as SetCtCaptain above.
         var slot = admin.PlayerID;
-        Core.Scheduler.NextTick(() => SetTCaptainOnGameThread(slot, pickedPlayerName));
+        Core.Scheduler.NextTick(() => SetTCaptainOnGameThread(slot, pickedPlayerName, pickedSlot, pickedSteamId));
     }
 
-    private void SetTCaptainOnGameThread(int adminSlot, string pickedPlayerName)
+    private void SetTCaptainOnGameThread(int adminSlot, string pickedPlayerName, int pickedSlot, ulong pickedSteamId)
     {
         var admin = Core.PlayerManager.GetPlayer(adminSlot);
         if (admin is null || !IsPlayerValid(admin))
@@ -642,7 +653,11 @@ public sealed partial class MixScrims
             return;
         }
 
-        var player = GetPlayerByName(pickedPlayerName);
+        // See SetCtCaptainOnGameThread.
+        if (!CanOpenCaptainPicker(admin))
+            return;
+
+        var player = ResolveCaptainRowTarget(pickedPlayerName, pickedSlot, pickedSteamId);
 
         if (player == null || !IsPlayerValid(player))
         {
@@ -651,11 +666,23 @@ public sealed partial class MixScrims
             return;
         }
 
+        if (IsSamePlayer(player, captainCt))
+        {
+            logger.LogWarning("SetTCaptain: {Player} already captains CT; refusing to make them T captain too.", SafePlayerName(player));
+            PrintMessageToPlayer(admin, Core.Localizer["error.captain.already_other_side", SafePlayerName(player)]);
+            return;
+        }
+
         PrintMessageToAllPlayers(Core.Localizer["command.captain.t", SafePlayerName(admin), SafePlayerName(player)]);
         PickTCaptain(player);
 
         CloseMenuForPlayer(admin);
     }
+
+    /// <summary>A captain row's player while its slot still reads the row's SteamID, as nothing rebuilds the page on a
+    /// disconnect. Every bot reads 0, so a bot row matches by slot alone.</summary>
+    private IPlayer? ResolveCaptainRowTarget(string pickedPlayerName, int pickedSlot, ulong pickedSteamId) =>
+        ResolvePickTarget(pickedPlayerName, pickedSlot) is { } player && SafeSteamId(player) == pickedSteamId ? player : null;
 
     /// <summary>
     /// Applies a configured punishment to a player who leaves the game, if enabled.

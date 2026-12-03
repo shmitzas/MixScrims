@@ -30,7 +30,9 @@ public partial class MixScrims
         {
             if (mapVotingMenu == null)
             {
-                logger.LogError("OnRevote: mapVotingMenu is null");
+                // TryBuildMenu has already warned for this vote.
+                if (cfg.DetailedLogging)
+                    logger.LogInformation("OnRevote: the map vote menu was not built.");
                 PrintMessageToPlayer(player, Core.Localizer["command.invalid_state", "revote"]);
                 return;
             }

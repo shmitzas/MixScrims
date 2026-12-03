@@ -22,7 +22,11 @@ public partial class MixScrims
     // The built-in Stay/Switch menu for the current phase, closed when the phase ends.
     internal IMenu? sidePickMenu;
 
-    // Matches the DisableCaptains vote window below; a captain who never picks must not leave
+    // Snapshot fields for IMixScrims consumers, written before PickingStartingSide's MatchStateChanged.
+    internal Team? knifeRoundWinner;
+    internal DateTime? startingSideDeadline;
+
+    // Also the DisableCaptains vote window; a captain who never picks must not leave
     // the parked restart (and the server) frozen indefinitely.
     private const int StartingSidePickTimeoutSeconds = 30;
 
@@ -66,16 +70,15 @@ public partial class MixScrims
 
         // Symmetric to StartMatch: prime CCSGameRules limits before the restart below.
         // Defense in depth — the knife-round transition currently has zero pending team
-        // changes, and Stay/Switch crash evidence (see StartMatch comment + repo memory
-        // `mixscrims-mp-restartgame-team-limits-segv.md`) proved team-limit reconciliation
-        // is NOT the actual crash class. Kept for consistency with StartMatch and to
-        // survive any future refactor that adds team moves here.
+        // changes, and a match start that crashed on a Stay pick with no team moves proved
+        // team-limit reconciliation is NOT the actual crash class. Kept for consistency
+        // with StartMatch and to survive any future refactor that adds team moves here.
         RelaxEngineTeamLimits("StartKnifeRound");
 
         // knife_round.cfg is cvars only now - the plugin drives the round transition, same
-        // as StartMatch and StartTeamPickingPhase (repo memory
-        // `mixscrims-mp-restartgame-team-limits-segv.md`). The 0.5s delay lets the preceding
-        // UnpauseMatch's mp_pause 0 command drain before the exec.
+        // as StartMatch and StartTeamPickingPhase, here via TerminateRound because
+        // mp_restartgame's complete reset is a segfault site. The 0.5s delay lets the
+        // preceding UnpauseMatch's mp_pause 0 command drain before the exec.
         //   T+0.5s  exec knife_round.cfg (ends with mp_warmup_end)
         //   T+1.0s  TerminateRound(GameCommencing, 1.0f) -> RestartRound at T+2.0s
         var kCfgToken = Core.Scheduler.DelayBySeconds(0.5f, () =>
@@ -144,8 +147,10 @@ public partial class MixScrims
     /// </summary>
     internal void PromptWinnerTCaptainoChoseStartingSide(Team winnerTeam)
     {
-        mixScrimsService.SetMatchState(MatchState.PickingStartingSide);
+        knifeRoundWinner = winnerTeam;
+        startingSideDeadline = DateTime.UtcNow.AddSeconds(StartingSidePickTimeoutSeconds);
         startingSideCommitted = false;
+        mixScrimsService.SetMatchState(MatchState.PickingStartingSide);
         BeginStartingSideRestartHold("PickingStartingSide");
         mixScrimsService.RaiseKnifeRoundWon(winnerTeam);
 
@@ -166,16 +171,15 @@ public partial class MixScrims
             PrintMessageToAllPlayers(Core.Localizer[$"announcement.knife_round.winner.{teamName.ToLower()}"]);
             PrintMessageToAllPlayers(Core.Localizer["announcement.knife_round.team_vote_started"]);
 
+            // Built once, so a menu that cannot be built logs once rather than once per player.
+            var sideMenu = suppressBuiltInMenus ? null : (sidePickMenu ??= BuildSidePickingMenu());
             foreach (var player in winningTeamPlayers)
             {
                 if (player != null && IsPlayerValid(player) && !IsBot(player))
-                {
-                    if (!suppressBuiltInMenus)
-                        (sidePickMenu ??= BuildSidePickingMenu()).Open(player);
-                }
+                    TryOpenMenu(sideMenu, player);
             }
 
-            var sideVoteToken = Core.Scheduler.DelayBySeconds(30, () =>
+            var sideVoteToken = Core.Scheduler.DelayBySeconds(StartingSidePickTimeoutSeconds, () =>
             {
                 if (mixScrimsService.GetCurrentMatchState() == MatchState.PickingStartingSide)
                 {
@@ -226,7 +230,7 @@ public partial class MixScrims
 
             if (IsPlayerValid(captainCt) && !suppressBuiltInMenus)
             {
-                (sidePickMenu ??= BuildSidePickingMenu()).Open(captainCt);
+                TryOpenMenu(sidePickMenu ??= BuildSidePickingMenu(), captainCt);
             }
         }
 
@@ -259,15 +263,16 @@ public partial class MixScrims
 
             if (IsPlayerValid(captainT) && !suppressBuiltInMenus)
             {
-                (sidePickMenu ??= BuildSidePickingMenu()).Open(captainT);
+                TryOpenMenu(sidePickMenu ??= BuildSidePickingMenu(), captainT);
             }
         }
     }
 
     /// <summary>
-    /// Builds and returns a menu that allows the user to choose between switching or staying on their current side.
+    /// Builds and returns a menu that allows the user to choose between switching or staying on their current side,
+    /// or null when it cannot be built.
     /// </summary>
-    internal IMenu BuildSidePickingMenu()
+    internal IMenu? BuildSidePickingMenu()
     {
         // No exit. Key bindings are stored per menu id, so no closable menu may reuse this id.
         var builder = Core.Menu
@@ -275,21 +280,21 @@ public partial class MixScrims
             .AddHeader(new TitleComponent(Core.Localizer["menu.side_picking"]) { Overflow = MenuTextOverflow.None })
             .WithAction(MenuActions.Close.Name, MenuKey.None);
 
-        var switchBtn = new ButtonComponent("Switch", async ctx =>
+        var switchBtn = new ButtonComponent(Core.Localizer["menu.side_picking.switch"], async ctx =>
         {
             HandleCaptainSideChoice(ctx.Player, "Switch");
             await ValueTask.CompletedTask;
-        });
+        }) { Tag = false };
         builder.Add(switchBtn);
 
-        var stayBtn = new ButtonComponent("Stay", async ctx =>
+        var stayBtn = new ButtonComponent(Core.Localizer["menu.side_picking.stay"], async ctx =>
         {
             HandleCaptainSideChoice(ctx.Player, "Stay");
             await ValueTask.CompletedTask;
-        });
+        }) { Tag = true };
         builder.Add(stayBtn);
 
-        return builder.Build();
+        return TryBuildMenu(builder, "mixscrims.knife-side-pick");
     }
 
     /// <summary>
@@ -329,7 +334,11 @@ public partial class MixScrims
             }
 
             sideVotes[captain.PlayerID] = choice;
-            PrintMessageToPlayer(captain, Core.Localizer["command.side_vote.recorded", choice]);
+            // choice is an internal token; echo what the translated button showed.
+            var shownChoice = Core.Localizer[string.Equals(choice, "Switch", StringComparison.OrdinalIgnoreCase)
+                ? "menu.side_picking.switch"
+                : "menu.side_picking.stay"];
+            PrintMessageToPlayer(captain, Core.Localizer["command.side_vote.recorded", shownChoice]);
 
             TryCloseTeamSideVote(playerTeam);
             return;
@@ -367,20 +376,7 @@ public partial class MixScrims
         var votingTeam = sideVoteWinnerTeam != Team.None ? sideVoteWinnerTeam : fallbackTeam;
         if (votingTeam is not (Team.CT or Team.T)) return;
 
-        var roster = votingTeam == Team.CT ? playingCtPlayers : playingTPlayers;
-        // Two sets on purpose: membership decides whose vote survives, validity decides who we
-        // are still waiting on. Purging on validity would discard a vote from a team member
-        // whose pawn happens to read null at that instant.
-        var onTeam = new HashSet<int>();
-        var eligible = new HashSet<int>();
-        foreach (var player in roster)
-        {
-            if (leaver != null && IsSamePlayer(player, leaver)) continue;
-            var slot = SafePlayerId(player);
-            if (slot < 0) continue;
-            onTeam.Add(slot);
-            if (!IsBot(player) && IsPlayerValid(player)) eligible.Add(slot);
-        }
+        CollectSideVoteRoster(votingTeam, leaver, out var onTeam, out var eligible);
 
         // A vote from someone no longer on the team counts toward both the quorum below and
         // the Switch/Stay tally, so leaving it in lets a departed player close and decide the vote.
@@ -390,6 +386,40 @@ public partial class MixScrims
         if (sideVotes.Count < eligible.Count) return;
 
         ProcessTeamSideVotes();
+    }
+
+    /// <summary>The voting team's roster slots, and the live humans among them the vote waits on, both without <paramref name="leaver"/>.</summary>
+    private void CollectSideVoteRoster(Team votingTeam, IPlayer? leaver, out HashSet<int> onTeam, out HashSet<int> eligible)
+    {
+        var roster = votingTeam == Team.CT ? playingCtPlayers : playingTPlayers;
+        // Two sets on purpose: membership decides whose vote survives, validity decides who we
+        // are still waiting on. Purging on validity would discard a vote from a team member
+        // whose pawn happens to read null at that instant.
+        onTeam = new HashSet<int>();
+        eligible = new HashSet<int>();
+        foreach (var player in roster)
+        {
+            if (leaver != null && IsSamePlayer(player, leaver)) continue;
+            var slot = SafePlayerId(player);
+            if (slot < 0) continue;
+            onTeam.Add(slot);
+            if (!IsBot(player) && IsPlayerValid(player)) eligible.Add(slot);
+        }
+    }
+
+    /// <summary><c>IMixScrims.GetStartingSideVoteTally</c>: the open captains-disabled side vote, or zeros.</summary>
+    internal (int Switch, int Stay, int Eligible) CountStartingSideVotes()
+    {
+        if (!cfg.DisableCaptains || MatchState != MatchState.PickingStartingSide || startingSideCommitted)
+            return (0, 0, 0);
+        // Not sideVoteWinnerTeam: that is written after KnifeRoundWon, whose handlers read this.
+        if (knifeRoundWinner is not { } votingTeam) return (0, 0, 0);
+
+        CollectSideVoteRoster(votingTeam, null, out _, out var eligible);
+        return (
+            sideVotes.Values.Count(v => string.Equals(v, "Switch", StringComparison.OrdinalIgnoreCase)),
+            sideVotes.Values.Count(v => string.Equals(v, "Stay", StringComparison.OrdinalIgnoreCase)),
+            eligible.Count);
     }
 
     /// <summary>
@@ -559,6 +589,7 @@ public partial class MixScrims
         startingSideRestartHoldTimer = null;
         startingSidePickTimeoutTimer?.Cancel();
         startingSidePickTimeoutTimer = null;
+        startingSideDeadline = null;
     }
 
     /// <summary>
