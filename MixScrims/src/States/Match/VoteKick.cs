@@ -215,29 +215,30 @@ public partial class MixScrims
             .CreateMenu("mixscrims.vote-kick")
             .AddHeader(new TitleComponent(Core.Localizer["menu.votekick", targetName]) { Overflow = MenuTextOverflow.None });
 
-        var yesBtn = new ButtonComponent("Yes", async ctx =>
+        var yesBtn = new ButtonComponent(Core.Localizer["menu.vote.yes"], async ctx =>
         {
             HandleVoteKickVote(ctx.Player, team, true);
             await ValueTask.CompletedTask;
         }) { Tag = true };
         builder.Add(yesBtn);
 
-        var noBtn = new ButtonComponent("No", async ctx =>
+        var noBtn = new ButtonComponent(Core.Localizer["menu.vote.no"], async ctx =>
         {
             HandleVoteKickVote(ctx.Player, team, false);
             await ValueTask.CompletedTask;
         }) { Tag = false };
         builder.Add(noBtn);
 
-        var menu = builder.Build();
+        var menu = TryBuildMenu(builder, "mixscrims.vote-kick");
         // CT, T and server-wide kicks share this menu id, so the menu names its vote.
-        menu.Tag = team;
+        if (menu != null)
+            menu.Tag = team;
 
         // Open menu for human eligible voters (excluding caller and bots)
         foreach (var player in menuPlayers.Where(p => !IsBot(p)))
         {
             if (IsPlayerValid(player) && !suppressBuiltInMenus)
-                menu.Open(player);
+                TryOpenMenu(menu, player);
         }
 
         // Show initial vote progress (caller has already voted)

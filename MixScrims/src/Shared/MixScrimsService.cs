@@ -197,8 +197,9 @@ public class MixScrimsService : IMixScrims
             VotedMap v;
             try { v = votedMaps[i]; }
             catch (ArgumentOutOfRangeException) { break; }
-            if (v?.Map == null || string.IsNullOrEmpty(v.Map.Name)) continue;
-            result[v.Map.Name] = v.Votes;
+            var label = v?.Map?.Label;
+            if (string.IsNullOrEmpty(label)) continue;
+            result[label] = v!.Votes;
         }
         return result;
     }
@@ -251,7 +252,7 @@ public class MixScrimsService : IMixScrims
         foreach (var v in _mixScrims.votedMaps)
         {
             if (v.VotedBy.Contains(pid))
-                return v.Map?.Name;
+                return v.Map?.Label;
         }
         return null;
     }
@@ -521,6 +522,7 @@ public class MixScrimsService : IMixScrims
         return sid == 0 ? null : sid;
     }
     public bool GetSkipTeamPickingEnabled() => _mixScrims.cfg.SkipTeamPicking;
+    public bool GetKnifeRoundEnabled() => _mixScrims.KnifeRoundEnabled;
     public bool GetSkipMapVotingEnabled() => _mixScrims.cfg.SkipMapVoting;
     public bool GetAllowVolunteerCaptainsEnabled() => _mixScrims.cfg.AllowVolunteerCaptains;
     public int GetTimeoutDurationSeconds() => _mixScrims.cfg.TimeoutDurationSeconds;

@@ -103,21 +103,21 @@ public partial class MixScrims
             .CreateMenu("mixscrims.surrender-vote")
             .AddHeader(new TitleComponent(Core.Localizer["menu.surrender_vote"]) { Overflow = MenuTextOverflow.None });
 
-        var yesBtn = new ButtonComponent("Yes", async ctx =>
+        var yesBtn = new ButtonComponent(Core.Localizer["menu.vote.yes"], async ctx =>
         {
             HandleSurrenderVote(ctx.Player, "Yes");
             await ValueTask.CompletedTask;
         }) { Tag = true };
         builder.Add(yesBtn);
 
-        var noBtn = new ButtonComponent("No", async ctx =>
+        var noBtn = new ButtonComponent(Core.Localizer["menu.vote.no"], async ctx =>
         {
             HandleSurrenderVote(ctx.Player, "No");
             await ValueTask.CompletedTask;
         }) { Tag = false };
         builder.Add(noBtn);
 
-        var menu = builder.Build();
+        var menu = TryBuildMenu(builder, "mixscrims.surrender-vote");
 
         // Open menu for eligible players; bots auto-vote yes
         int botCount = 0;
@@ -134,7 +134,7 @@ public partial class MixScrims
             if (IsPlayerValid(player))
             {
                 if (!suppressBuiltInMenus)
-                    menu.Open(player);
+                    TryOpenMenu(menu, player);
                 menuOpenCount++;
             }
         }

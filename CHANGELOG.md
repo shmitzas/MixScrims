@@ -5,7 +5,7 @@ Notable changes to MixScrims, newest first.
 <!-- Release notes are taken from the section matching PluginMetadata.Version in
      MixScrims/src/Main.cs, so every release needs a "## [x.y.z]" heading here. -->
 
-## [1.13.0] - 2026-11-12
+## [1.13.0] - 2026-11-18
 
 Adds an admin control panel, and lets plugins that draw MixScrims' menus their own way draw
 every one of them properly. Worth updating for `!mix` alone; required if you run such a plugin.
@@ -23,14 +23,35 @@ every one of them properly. Worth updating for `!mix` alone; required if you run
   once if enough players are ready; in the knife round, at the next round end. A hold still on
   10 s after the match ends keeps it ended until you reset to warmup, and stays on after the
   reset. Both switches show changes another admin or a plugin makes while the panel is open.
+  The rows answer to `!mix`'s permission, not to their own command's: a
+  `configs/command_overrides.jsonc` entry that restricts `sw_mix_start`, `sw_mix_reset` or
+  `sw_map` does not reach its row, so restrict `sw_mix` as tightly, or every admin who can open
+  the panel can still use those rows.
 - The captain menu now opens with both captain slots on top, showing who holds each. Pick a
   slot, then the player — one menu sets either side. `!captain ct` / `!captain t` still open it
   on that side.
 - Fixed `!captain` making the wrong player captain when two players share a name.
+- Fixed a captain menu left open making one player captain of both teams, or changing a
+  captain after team picking had begun. A click now checks the phase again and refuses the
+  other team's captain, whoever set them meanwhile — another admin or the automatic draw.
+- The Yes / No and Switch / Stay menu buttons, the side vote's confirmation, and the reply
+  when nobody can be made captain are now translated. If you keep your own translation files,
+  add the new keys `menu.vote.yes`, `menu.vote.no`, `menu.side_picking.switch`,
+  `menu.side_picking.stay`, `error.captain.no_candidates` and `error.captain.already_other_side`.
+- A `maps.jsonc` entry with an `Id` but no `Name` now shows its `Id` in the map vote and in
+  chat instead of a blank. Its votes now count for it: before, every such map's votes went to
+  the first such map in the file. The console now also warns when two entries are shown under
+  the same name, since a vote for either counts for the first.
+- A menu MixScrims cannot open — such as one `configs/menus/menus.jsonc` routes to a renderer
+  no installed plugin provides — no longer stalls the match until `!mix_reset`. The map vote,
+  team picking, the captainless side vote and every timeout, surrender and vote kick vote now
+  still run to their timers, and the console warns which menu failed.
 - Plugins that draw MixScrims' menus can now tell what every row means — the map behind each map
   vote row, the player behind each pick and captain row, Stay or Switch, Yes or No, and which
   team a vote kick is for — and can read the pick order and timer, the side-choice timer and
-  team vote, and each vote's caller and time left (contract 2.10.0, additions only).
+  team vote, each vote's caller and time left, and whether a knife round follows team picking
+  (contract 2.11.0, additions only). Their captain views now also update when a captain
+  changes, bots included: MixScrims had never sent the slot-based captain updates.
 
 ## [1.12.3] - 2026-11-01
 

@@ -306,10 +306,12 @@ public partial class MixScrims : BasePlugin
 
             mapsConfigMonitor = provider.GetRequiredService<IOptionsMonitor<MapsConfig>>();
             ReportUnusableMapEntries(mapsConfigMonitor.CurrentValue, fileName);
+            ReportDuplicateMapLabels(mapsConfigMonitor.CurrentValue, fileName);
             mapsConfigMonitor.OnChange(updated =>
             {
                 logger.LogWarning("MixScrims: maps.jsonc reloaded.");
                 ReportUnusableMapEntries(updated, fileName);
+                ReportDuplicateMapLabels(updated, fileName);
             });
         }
         catch (Exception ex)
@@ -332,6 +334,31 @@ public partial class MixScrims : BasePlugin
             "{File}: {Count} map entries carry neither \"Name\" nor \"Id\", so they cannot be loaded or voted for. "
             + "Rewrite every entry as {{ \"Name\": \"Dust 2\", \"Id\": \"de_dust2\" }}, where \"Id\" is an official map name or a workshop id.",
             fileName, unusable);
+    }
+
+    /// <summary>
+    /// Two entries the map vote shows under one <c>Label</c>, such as a <c>Name</c> equal to another entry's bare
+    /// <c>Id</c>: a vote for either resolves to the first, so the second can never win.
+    /// </summary>
+    private void ReportDuplicateMapLabels(MapsConfig? maps, string fileName)
+    {
+        var entries = maps?.Maps;
+        if (entries == null) return;
+
+        static string Describe(MapDetails map, int index) => $"#{index + 1} (Name \"{map.Name}\", Id \"{map.Id}\")";
+
+        // Ignoring case, as RegisterMapVoteByName's lookup does.
+        var firstIndexByLabel = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var label = entries[i]?.Label;
+            if (string.IsNullOrEmpty(label) || firstIndexByLabel.TryAdd(label, i)) continue;
+
+            var first = firstIndexByLabel[label];
+            logger.LogWarning(
+                "{File}: map entries {First} and {Second} are both shown as \"{Label}\", so a vote for either counts for the first. Give each a unique \"Name\".",
+                fileName, Describe(entries[first], first), Describe(entries[i], i), label);
+        }
     }
 
     internal void LoadDiscordConfig()

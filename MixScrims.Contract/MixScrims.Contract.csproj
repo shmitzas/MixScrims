@@ -41,11 +41,14 @@
 		            slots; knife-round winner, side timer and side-vote tally; timeout-vote team,
 		            tally, timer and caller; surrender and vote-kick timers and callers; and
 		            IsNewPlayerJoiningPrevented.
+		     v2.11.0 adds GetKnifeRoundEnabled, the knife-round decision CompleteTeamPicking takes.
+		            CaptainAssigned/RemovedBySlot, declared in v2.9.0, are raised from here on, and
+		            every map vote member names a maps.jsonc entry without a Name by its Id.
 		     All existing v1.x methods are preserved for backward compatibility. -->
 		<GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-		<Version>2.10.0</Version>
-		<AssemblyVersion>2.10.0.0</AssemblyVersion>
-		<FileVersion>2.10.0.0</FileVersion>
+		<Version>2.11.0</Version>
+		<AssemblyVersion>2.11.0.0</AssemblyVersion>
+		<FileVersion>2.11.0.0</FileVersion>
 		<GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
 	</PropertyGroup>
 

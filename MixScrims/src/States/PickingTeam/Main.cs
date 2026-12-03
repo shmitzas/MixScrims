@@ -604,6 +604,10 @@ public partial class MixScrims
         }
     }
 
+    /// <summary>The knife-round decision <see cref="CompleteTeamPicking"/> takes, which <c>IMixScrims.GetKnifeRoundEnabled</c> reports.</summary>
+    internal bool KnifeRoundEnabled =>
+        !(cfg.SkipKnifeRoundWhenPickingAndCaptainsDisabled && cfg.DisableCaptains && cfg.SkipTeamPicking);
+
     /// <summary>
     /// The single exit from a completed pick ladder, and the one place deciding whether a knife
     /// round runs.
@@ -620,7 +624,7 @@ public partial class MixScrims
         }
 
         // Skipping the knife round also drops the captainless whole-team side vote that follows it.
-        if (cfg.SkipKnifeRoundWhenPickingAndCaptainsDisabled && cfg.DisableCaptains && cfg.SkipTeamPicking)
+        if (!KnifeRoundEnabled)
         {
             if (cfg.DetailedLogging)
                 logger.LogInformation("CompleteTeamPicking: knife round skipped by config; starting the match on the sides team picking assigned.");
@@ -802,15 +806,15 @@ public partial class MixScrims
             builder.Add(button);
         }
 
-        var menu = builder.Build();
+        var menu = TryBuildMenu(builder, "mixscrims.team-pick");
         if (IsPlayerValid(captain) && !suppressBuiltInMenus)
         {
             if (cfg.DetailedLogging)
                 logger.LogInformation("PromptCaptainToPickPlayer: Displaying picking menu to {CaptainName} for team {Team}", captain.Name, team == Team.CT ? "CT" : "T");
-            menu.Open(captain);
+            TryOpenMenu(menu, captain);
         }
 
-        // Armed for a suppressed menu too: a consumer's own menu can go unanswered just as this one can.
+        // Armed for a suppressed or failed menu too: a consumer's own menu can go unanswered just as this one can.
         ArmPickTimeout(team, thisTurn);
     }
 

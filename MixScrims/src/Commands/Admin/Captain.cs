@@ -89,7 +89,7 @@ public partial class MixScrims
             return true;
 
         logger.LogWarning("OnCaptain: No eligible players to pick as captain");
-        PrintMessageToPlayer(admin, "No eligible players available.");
+        PrintMessageToPlayer(admin, Core.Localizer["error.captain.no_candidates"]);
         return false;
     }
 

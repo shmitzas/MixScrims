@@ -171,13 +171,12 @@ public partial class MixScrims
             PrintMessageToAllPlayers(Core.Localizer[$"announcement.knife_round.winner.{teamName.ToLower()}"]);
             PrintMessageToAllPlayers(Core.Localizer["announcement.knife_round.team_vote_started"]);
 
+            // Built once, so a menu that cannot be built logs once rather than once per player.
+            var sideMenu = suppressBuiltInMenus ? null : (sidePickMenu ??= BuildSidePickingMenu());
             foreach (var player in winningTeamPlayers)
             {
                 if (player != null && IsPlayerValid(player) && !IsBot(player))
-                {
-                    if (!suppressBuiltInMenus)
-                        (sidePickMenu ??= BuildSidePickingMenu()).Open(player);
-                }
+                    TryOpenMenu(sideMenu, player);
             }
 
             var sideVoteToken = Core.Scheduler.DelayBySeconds(StartingSidePickTimeoutSeconds, () =>
@@ -231,7 +230,7 @@ public partial class MixScrims
 
             if (IsPlayerValid(captainCt) && !suppressBuiltInMenus)
             {
-                (sidePickMenu ??= BuildSidePickingMenu()).Open(captainCt);
+                TryOpenMenu(sidePickMenu ??= BuildSidePickingMenu(), captainCt);
             }
         }
 
@@ -264,15 +263,16 @@ public partial class MixScrims
 
             if (IsPlayerValid(captainT) && !suppressBuiltInMenus)
             {
-                (sidePickMenu ??= BuildSidePickingMenu()).Open(captainT);
+                TryOpenMenu(sidePickMenu ??= BuildSidePickingMenu(), captainT);
             }
         }
     }
 
     /// <summary>
-    /// Builds and returns a menu that allows the user to choose between switching or staying on their current side.
+    /// Builds and returns a menu that allows the user to choose between switching or staying on their current side,
+    /// or null when it cannot be built.
     /// </summary>
-    internal IMenu BuildSidePickingMenu()
+    internal IMenu? BuildSidePickingMenu()
     {
         // No exit. Key bindings are stored per menu id, so no closable menu may reuse this id.
         var builder = Core.Menu
@@ -280,21 +280,21 @@ public partial class MixScrims
             .AddHeader(new TitleComponent(Core.Localizer["menu.side_picking"]) { Overflow = MenuTextOverflow.None })
             .WithAction(MenuActions.Close.Name, MenuKey.None);
 
-        var switchBtn = new ButtonComponent("Switch", async ctx =>
+        var switchBtn = new ButtonComponent(Core.Localizer["menu.side_picking.switch"], async ctx =>
         {
             HandleCaptainSideChoice(ctx.Player, "Switch");
             await ValueTask.CompletedTask;
         }) { Tag = false };
         builder.Add(switchBtn);
 
-        var stayBtn = new ButtonComponent("Stay", async ctx =>
+        var stayBtn = new ButtonComponent(Core.Localizer["menu.side_picking.stay"], async ctx =>
         {
             HandleCaptainSideChoice(ctx.Player, "Stay");
             await ValueTask.CompletedTask;
         }) { Tag = true };
         builder.Add(stayBtn);
 
-        return builder.Build();
+        return TryBuildMenu(builder, "mixscrims.knife-side-pick");
     }
 
     /// <summary>
@@ -334,7 +334,11 @@ public partial class MixScrims
             }
 
             sideVotes[captain.PlayerID] = choice;
-            PrintMessageToPlayer(captain, Core.Localizer["command.side_vote.recorded", choice]);
+            // choice is an internal token; echo what the translated button showed.
+            var shownChoice = Core.Localizer[string.Equals(choice, "Switch", StringComparison.OrdinalIgnoreCase)
+                ? "menu.side_picking.switch"
+                : "menu.side_picking.stay"];
+            PrintMessageToPlayer(captain, Core.Localizer["command.side_vote.recorded", shownChoice]);
 
             TryCloseTeamSideVote(playerTeam);
             return;

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
+using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Players;
 
 namespace MixScrims;
@@ -15,10 +16,10 @@ public sealed partial class MixScrims
     /// Field-write helper that consolidates every <c>captainCt = ...</c> /
     /// <c>captainT = ...</c> assignment across the plugin so a single place
     /// fires the <see cref="MixScrimsService.CaptainAssigned"/> /
-    /// <see cref="MixScrimsService.CaptainRemoved"/> events. When replacing a
-    /// live captain: <c>CaptainRemoved</c> fires FIRST for the outgoing player,
-    /// then <c>CaptainAssigned</c> for the incoming one. No-op assignments
-    /// (same SteamID on the same team) don't refire either event.
+    /// <see cref="MixScrimsService.CaptainRemoved"/> events and their <c>…BySlot</c> twins. When replacing a
+    /// live captain: both removals fire FIRST for the outgoing player,
+    /// then both assignments for the incoming one. No-op assignments
+    /// (same SteamID on the same team; for the slot pair, the same IPlayer) don't refire them.
     /// </summary>
     internal void AssignCaptain(Team team, IPlayer? player)
     {
@@ -41,12 +42,13 @@ public sealed partial class MixScrims
         // No-op: same non-zero SteamID reassignment on the same team. Skip event fire so
         // idempotent code paths (EnsureCaptainsAlive → PickRandomCaptain returning the
         // same player) don't spam consumers.
-        if (oldId != 0 && oldId == newId)
-        {
-            if (team == Team.CT) { captainCt = player; captainCtSteamId = newId; }
-            else if (team == Team.T) { captainT = player; captainTSteamId = newId; }
-            return;
-        }
+        var sameHuman = oldId != 0 && oldId == newId;
+
+        // The slot pair covers bots, which all read SteamID 0. SwiftlyS2 keeps one IPlayer per
+        // connection, so the reference is what tells a re-pick from a new occupant of the slot.
+        var sameConnection = ReferenceEquals(current, player);
+        var oldSlot = current != null && !sameConnection ? SafePlayerId(current) : -1;
+        var newSlot = newValid && !sameConnection ? SafePlayerId(player) : -1;
 
         // Field write first, then event dispatch — subscribers reading the
         // corresponding snapshot getter (e.g. GetCtCaptain) inside their handler
@@ -54,10 +56,14 @@ public sealed partial class MixScrims
         if (team == Team.CT) { captainCt = player; captainCtSteamId = newId; }
         else if (team == Team.T) { captainT = player; captainTSteamId = newId; }
 
-        if (oldId != 0)
+        if (oldId != 0 && !sameHuman)
             mixScrimsService.RaiseCaptainRemoved(team, oldId);
-        if (newValid && newId != 0)
+        if (oldSlot >= 0)
+            mixScrimsService.RaiseCaptainRemovedBySlot(team, oldSlot);
+        if (newValid && newId != 0 && !sameHuman)
             mixScrimsService.RaiseCaptainAssigned(team, newId);
+        if (newSlot >= 0)
+            mixScrimsService.RaiseCaptainAssignedBySlot(team, newSlot);
     }
 
     /// <summary>
@@ -515,6 +521,37 @@ public sealed partial class MixScrims
         if (!IsBot(player) && IsPlayerValid(player))
         {
             Core.Menu.CloseFor(player);
+        }
+    }
+
+    /// <summary>
+    /// Builds a phase's menu, or logs and returns null: SwiftlyS2's <c>Build()</c> throws when menus.jsonc routes
+    /// <paramref name="menuId"/> to a renderer nobody registered, and the caller must still arm its timers.
+    /// </summary>
+    internal IMenu? TryBuildMenu(IMenuBuilder builder, string menuId)
+    {
+        try
+        {
+            return builder.Build();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Menu {MenuId} could not be built; the phase carries on without it.", menuId);
+            return null;
+        }
+    }
+
+    /// <summary>Opens a phase's menu, logging instead of throwing, so one failed open cannot skip the caller's timers.</summary>
+    internal void TryOpenMenu(IMenu? menu, IPlayer player)
+    {
+        if (menu == null) return;
+        try
+        {
+            menu.Open(player);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Menu {MenuId} could not be opened for slot {Slot}; the phase carries on without it.", menu.Id, SafePlayerId(player));
         }
     }
 

@@ -310,6 +310,9 @@ public interface IMixScrims : IDisposable
     /// <summary>Whether the team picking phase is skipped (<c>SkipTeamPicking</c>).</summary>
     bool GetSkipTeamPickingEnabled();
 
+    /// <summary>Whether team picking leads into a knife round, false when <c>SkipKnifeRoundWhenPickingAndCaptainsDisabled</c>, <c>DisableCaptains</c> and <c>SkipTeamPicking</c> are all on.</summary>
+    bool GetKnifeRoundEnabled();
+
     /// <summary>Whether the map voting phase is skipped (<c>SkipMapVoting</c>).</summary>
     bool GetSkipMapVotingEnabled();
 

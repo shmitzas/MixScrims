@@ -156,6 +156,10 @@ public class MapDetails
         }
     }
 
+    /// <summary>The map's name in menus, votes and chat: <see cref="Name"/>, or <see cref="CanonicalId"/> for an entry carrying only an Id.</summary>
+    [JsonIgnore]
+    public string Label => string.IsNullOrWhiteSpace(Name) ? CanonicalId : Name;
+
     /// <summary>This entry as <c>IMixScrims.GetConfiguredMapPool</c> and the map menus' row tags carry it.</summary>
     /// <returns>Null for an entry carrying no identifier, which <c>ChangeMap</c> could never resolve.</returns>
     internal MapPoolEntry? ToPoolEntry()
@@ -163,8 +167,8 @@ public class MapDetails
         // The resolved id, so a consumer never has to strip a `ws:` prefix itself.
         var id = CanonicalId;
         if (id.Length == 0) return null;
-        // An entry may legally carry only an Id; a blank menu label would be unrenderable.
-        return new MapPoolEntry(string.IsNullOrWhiteSpace(Name) ? id : Name, id);
+        // Label, which every map vote member keys on, so a row's tag names its map as the vote does.
+        return new MapPoolEntry(Label, id);
     }
 }
 

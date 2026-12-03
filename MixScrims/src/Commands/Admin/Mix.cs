@@ -81,17 +81,31 @@ public partial class MixScrims
         ? phaseProgressionHeldByPanel
         : MatchState is MatchState.Warmup or MatchState.MapChosen or MatchState.KnifeRound;
 
-    // Guarded again: a click flips the session's value, which can trail a plugin's release by a tick. No plugin follows
-    // up a panel hold's release, so the ready check re-runs, a tick late: the click sound reads IsEnabled afterwards.
+    // Guarded again: a click flips the session's value, which can trail a plugin's release by a tick. The release lands
+    // a tick late, like the start and force-ready rows: the click sound reads IsEnabled afterwards, and outside the three
+    // hold phases releasing greys the row. No plugin follows up a panel hold's release, so the ready check re-runs.
     private void SetHoldFromPanel(bool held)
     {
         if (!held && !phaseProgressionHeldByPanel)
             return;
 
-        mixScrimsService.SetPhaseProgressionHeld(held);
-        phaseProgressionHeldByPanel = held;
-        if (!held && MatchState is MatchState.Warmup or MatchState.MapChosen)
-            Core.Scheduler.NextTick(CheckReadyPlayersToStart);
+        if (held)
+        {
+            mixScrimsService.SetPhaseProgressionHeld(true);
+            phaseProgressionHeldByPanel = true;
+            return;
+        }
+
+        Core.Scheduler.NextTick(() =>
+        {
+            // A plugin may have taken the hold over during the tick.
+            if (!phaseProgressionHeldByPanel)
+                return;
+
+            mixScrimsService.SetPhaseProgressionHeld(false);
+            if (MatchState is MatchState.Warmup or MatchState.MapChosen)
+                CheckReadyPlayersToStart();
+        });
     }
 
     // DefaultValueProvider seeds a session once, so an open panel would miss a change made elsewhere.

@@ -262,21 +262,21 @@ public partial class MixScrims
             .CreateMenu("mixscrims.timeout-vote")
             .AddHeader(new TitleComponent(Core.Localizer["menu.timeout_vote"]) { Overflow = MenuTextOverflow.None });
 
-        var yesBtn = new ButtonComponent("Yes", async ctx =>
+        var yesBtn = new ButtonComponent(Core.Localizer["menu.vote.yes"], async ctx =>
         {
             HandleTimeoutVote(ctx.Player, "Yes");
             await ValueTask.CompletedTask;
         }) { Tag = true };
         builder.Add(yesBtn);
 
-        var noBtn = new ButtonComponent("No", async ctx =>
+        var noBtn = new ButtonComponent(Core.Localizer["menu.vote.no"], async ctx =>
         {
             HandleTimeoutVote(ctx.Player, "No");
             await ValueTask.CompletedTask;
         }) { Tag = false };
         builder.Add(noBtn);
 
-        var menu = builder.Build();
+        var menu = TryBuildMenu(builder, "mixscrims.timeout-vote");
 
         // Open menu for eligible players; bots auto-vote yes
         int botCount = 0;
@@ -293,7 +293,7 @@ public partial class MixScrims
             if (IsPlayerValid(player))
             {
                 if (!suppressBuiltInMenus)
-                    menu.Open(player);
+                    TryOpenMenu(menu, player);
                 menuOpenCount++;
             }
         }
