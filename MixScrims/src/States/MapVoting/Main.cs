@@ -92,7 +92,7 @@ public partial class MixScrims
         // shuffle maps order
         mapsToVote = mapsToVote.OrderBy(_ => Guid.NewGuid()).ToList();
 
-        currentVoteMapNames = mapsToVote.Select(m => m.Name).ToList();
+        currentVoteMapNames = mapsToVote.Select(m => m.Label).ToList();
         mapVoteDeadline = DateTime.UtcNow.AddSeconds(voteSeconds);
         mixScrimsService.RaiseMapVotingStarted(currentVoteMapNames.AsReadOnly(), voteSeconds);
 
@@ -106,17 +106,16 @@ public partial class MixScrims
         foreach (var map in mapsToVote)
         {
             if (cfg.DetailedLogging)
-                logger.LogInformation("  - {Map}", map.Name);
-            var button = new ButtonComponent(map.Name, async ctx =>
+                logger.LogInformation("  - {Map}", map.Label);
+            var button = new ButtonComponent(map.Label, async ctx =>
             {
-                RegisterMapVoteByName(ctx.Player, map.Name);
+                RegisterMapVoteByName(ctx.Player, map.Label);
                 await ValueTask.CompletedTask;
-            });
+            }) { Tag = map.ToPoolEntry() };
             builder.Add(button);
         }
 
-        mapVotingMenu = null;
-        mapVotingMenu = builder.Build();
+        mapVotingMenu = TryBuildMenu(builder, "mixscrims.map-vote");
 
         var players = GetPlayers();
         foreach (var player in players)
@@ -180,7 +179,7 @@ public partial class MixScrims
         if (cfg.DetailedLogging)
             logger.LogInformation("Player {Player} voted for map {Map}", playerName, mapDisplayName);
 
-        var votedMap = mapsConfig.Maps.FirstOrDefault(m => string.Equals(m.Name, mapDisplayName, StringComparison.OrdinalIgnoreCase));
+        var votedMap = mapsConfig.Maps.FirstOrDefault(m => string.Equals(m.Label, mapDisplayName, StringComparison.OrdinalIgnoreCase));
         if (votedMap == null)
         {
             logger.LogError("RegisterMapVote: Map not found in configuration: {Map}", mapDisplayName);
@@ -190,11 +189,11 @@ public partial class MixScrims
         }
 
         var previouslyVoted = votedMaps.FirstOrDefault(m => m.VotedBy.Any(v => v == player.PlayerID));
-        string? previousDisplayName = previouslyVoted?.Map?.Name;
+        string? previousDisplayName = previouslyVoted?.Map?.Label;
         if (previouslyVoted != null)
         {
             if (cfg.DetailedLogging)
-                logger.LogInformation("{Player} already voted for {Prev}. Removing vote...", playerName, previouslyVoted.Map.Name);
+                logger.LogInformation("{Player} already voted for {Prev}. Removing vote...", playerName, previouslyVoted.Map.Label);
             previouslyVoted.Votes = Math.Max(0, previouslyVoted.Votes - 1);
             previouslyVoted.VotedBy.Remove(player.PlayerID);
         }
@@ -219,9 +218,9 @@ public partial class MixScrims
         ulong voterSid;
         try { voterSid = player.SteamID; } catch { voterSid = 0; }
         if (voterSid != 0)
-            mixScrimsService.RaiseMapVoteCast(voterSid, votedMap.Name, previousDisplayName);
+            mixScrimsService.RaiseMapVoteCast(voterSid, votedMap.Label, previousDisplayName);
 
-        PrintMessageToAllPlayers(Core.Localizer["announcement.map.voted", playerName, votedMap.Name, votes]);
+        PrintMessageToAllPlayers(Core.Localizer["announcement.map.voted", playerName, votedMap.Label, votes]);
 
         CloseMenuForPlayer(player);
     }
@@ -242,9 +241,11 @@ public partial class MixScrims
             return;
         }
 
+        // Null during a vote means TryBuildMenu failed, which has already warned once for it.
         if (mapVotingMenu == null)
         {
-            logger.LogError("DisplayMapVotingMenu: mapVotingMenu is null");
+            if (cfg.DetailedLogging)
+                logger.LogInformation("DisplayMapVotingMenu: the map vote menu was not built; nothing to open for {Player}.", SafePlayerName(player));
             return;
         }
 
@@ -254,7 +255,7 @@ public partial class MixScrims
         }
         catch (Exception ex)
         {
-            logger.LogError("Error displaying map voting menu to {Player}: {Error}", SafePlayerName(player), ex);
+            logger.LogError(ex, "Error displaying map voting menu to {Player}", SafePlayerName(player));
         }
     }
 
@@ -334,8 +335,8 @@ public partial class MixScrims
             mapVoteEpoch++;
 
             VotedMap deferredPick = GetMostVotedMap();
-            PrintMessageToAllPlayers(Core.Localizer["announcement.map.chosen", deferredPick.Map.Name, deferredPick.Votes]);
-            mixScrimsService.RaiseMapVotingEnded(deferredPick.Map.Name, deferredPick.Votes);
+            PrintMessageToAllPlayers(Core.Localizer["announcement.map.chosen", deferredPick.Map.Label, deferredPick.Votes]);
+            mixScrimsService.RaiseMapVotingEnded(deferredPick.Map.Label, deferredPick.Votes);
             currentVoteMapNames.Clear();
             mapVotePendingJoiners.Clear();
             mapVoteDeadline = null;
@@ -358,8 +359,8 @@ public partial class MixScrims
         }
 
         VotedMap pickedMap = GetMostVotedMap();
-        PrintMessageToAllPlayers(Core.Localizer["announcement.map.chosen", pickedMap.Map.Name, pickedMap.Votes]);
-        mixScrimsService.RaiseMapVotingEnded(pickedMap.Map.Name, pickedMap.Votes);
+        PrintMessageToAllPlayers(Core.Localizer["announcement.map.chosen", pickedMap.Map.Label, pickedMap.Votes]);
+        mixScrimsService.RaiseMapVotingEnded(pickedMap.Map.Label, pickedMap.Votes);
         currentVoteMapNames.Clear();
         mapVotePendingJoiners.Clear();
         mapVoteDeadline = null;

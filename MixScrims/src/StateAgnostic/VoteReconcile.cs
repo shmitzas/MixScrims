@@ -228,7 +228,7 @@ public partial class MixScrims
 
         if (cfg.DetailedLogging)
             logger.LogInformation("HandlePlayerDisconnectMapVote: withdrew a vote for {Map} ({Votes} left).",
-                castVote.Map?.Name ?? "<unknown>", castVote.Votes);
+                castVote.Map?.Label ?? "<unknown>", castVote.Votes);
     }
 
     /// <summary>
